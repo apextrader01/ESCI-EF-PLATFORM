@@ -1,0 +1,43 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Testing
+coverage/
+
+# Next.js
+.next/
+out/
+
+# Production
+build/
+dist/
+
+# Misc
+.DS_Store
+*.pem
+
+# Local env files
+.env*.local
+.env
+
+# TypeScript
+*.tsbuildinfo
+next-env.d.ts
+
+# Prisma & SQLite databases
+*.db
+*.db-journal
+dev.db
+dev.db-journal
+server/src/generated/
+
+# Uploads
+uploads/*
+!uploads/.gitkeep
+
+# Executables & Archives
+*.exe
+*.zip
+

@@ -1,0 +1,44 @@
+{
+  "name": "short-edge-blue-collar-platform",
+  "version": "2.0.0",
+  "description": "B2B Blue-Collar Payroll, Attendance, Kerala Statutory Compliance (EPFO, ESIC, LWF, PT), and Worker Bank-Loan Readiness Platform",
+  "private": true,
+  "workspaces": [
+    "shared",
+    "apps/worker-app",
+    "apps/contractor-app",
+    "apps/admin-web",
+    "server"
+  ],
+  "scripts": {
+    "worker:dev": "npm --prefix apps/worker-app run dev",
+    "contractor:dev": "npm --prefix apps/contractor-app run dev",
+    "admin:dev": "npm --prefix apps/admin-web run dev",
+    "server:dev": "npm --prefix server run dev",
+    "server:start": "npm --prefix server start",
+    "build:shared": "npm --prefix shared run build",
+    "build:all": "npm --prefix shared run build && npm --prefix apps/worker-app run build && npm --prefix apps/contractor-app run build && npm --prefix apps/admin-web run build",
+    "test:payroll": "node --test shared/dist/payroll/payrollEngine.test.js",
+    "db:push": "npm --prefix server run prisma:push",
+    "db:seed": "npm --prefix server run prisma:seed"
+  },
+  "keywords": [
+    "fintech",
+    "blue-collar-payroll",
+    "kerala",
+    "epfo-2026",
+    "esic",
+    "loan-readiness"
+  ],
+  "author": "Principal Full-Stack Software Architect & Fintech Engineer",
+  "license": "MIT",
+  "devDependencies": {
+    "@vitejs/plugin-react": "^4.3.4",
+    "vite": "^5.4.11"
+  },
+  "dependencies": {
+    "clsx": "^2.1.1",
+    "lucide-react": "^0.460.0",
+    "tailwind-merge": "^2.6.2"
+  }
+}

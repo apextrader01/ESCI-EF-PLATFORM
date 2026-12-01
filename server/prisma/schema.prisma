@@ -1,0 +1,415 @@
+datasource db {
+  provider = "sqlite"
+  url      = "file:./dev.db"
+}
+
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/client"
+}
+
+// -------------------------------------------------------------
+// CORE USERS & AUTH
+// -------------------------------------------------------------
+model User {
+  id             String    @id @default(uuid())
+  phone          String    @unique
+  role           String    @default("WORKER") // WORKER | CONTRACTOR | SUPER_ADMIN
+  name           String
+  email          String?   @unique
+  language       String    @default("en")    // en | ml
+  passwordHash   String
+  avatarUrl      String?
+  activeDeviceId String?
+  isVerified     Boolean   @default(false)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  contractor     Contractor?
+  worker         Worker?
+  messagesSent   GrievanceMessage[]
+}
+
+// -------------------------------------------------------------
+// CONTRACTOR PROFILE
+// -------------------------------------------------------------
+model Contractor {
+  id                  String    @id @default(uuid())
+  userId              String    @unique
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  businessName        String
+  tradeCategory       String    // Painting, Retail, Housekeeping, etc.
+  proprietorPan       String
+  aadhaarNumber       String?
+  udyamNumber         String    // e.g. UDYAM-KL-07-0023451
+  bankAccountNo       String
+  bankIfsc            String
+  bankName            String
+  
+  // Dual Mode
+  mode                String    @default("NON_GST_SAAS") // NON_GST_SAAS | GST_EOR
+  gstin               String?   // null for Non-GST
+  epfoEstCode         String?   // e.g. KR/KCH/0048123/000
+  esicEstCode         String?   // e.g. 47000123450000999
+  
+  isKycApproved       Boolean   @default(false)
+  escrowBalance       Float     @default(0.0) // For Mode B (GST_EOR)
+  feePerWorker        Float     @default(250.0) // ₹250 for Non-GST, ₹500 for GST
+  cumulativeTurnover  Float     @default(0.0) // Track ₹20L warning threshold
+  
+  createdAt           DateTime  @default(now())
+  updatedAt           DateTime  @updatedAt
+
+  workSites           WorkSite[]
+  workerMappings      WorkerContractorMapping[]
+  attendanceLogs      AttendanceLog[]
+  leaveRequests       LeaveRequest[]
+  reimbursementClaims ReimbursementClaim[]
+  grievanceTickets    GrievanceTicket[]
+  dailyLedgers        DailyLedgerEntry[]
+  payoutBatches       PayoutBatch[]
+  monthlyChallans     MonthlyChallan[]
+  invoices            Invoice[]
+}
+
+// -------------------------------------------------------------
+// WORK SITE
+// -------------------------------------------------------------
+model WorkSite {
+  id            String    @id @default(uuid())
+  contractorId  String
+  contractor    Contractor @relation(fields: [contractorId], references: [id], onDelete: Cascade)
+  
+  name          String
+  clientName    String
+  location      String    // e.g. Marine Drive, Kakkanad
+  address       String
+  startDate     DateTime  @default(now())
+  endDate       DateTime?
+  isActive      Boolean   @default(true)
+  
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  workerMappings WorkerContractorMapping[]
+  attendanceLogs AttendanceLog[]
+  reimbursements ReimbursementClaim[]
+}
+
+// -------------------------------------------------------------
+// WORKER PROFILE
+// -------------------------------------------------------------
+model Worker {
+  id                String    @id @default(uuid())
+  userId            String    @unique
+  user              User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  tradeRole         String    // SKILLED_PAINTER | HELPER | SUPERVISOR | SHOP_STAFF | CLEANER
+  aadhaarNumber     String    @unique
+  panNumber         String?
+  bankAccountNo     String
+  bankIfsc          String
+  bankName          String
+  upiId             String?
+  
+  // Bank verification & Day-1 statutory
+  isBankVerified    Boolean   @default(false)
+  pennyDropStatus   String    @default("PENDING") // PENDING | SUCCESS | FAILED
+  uanNumber         String?   // e.g. 101829402911
+  esicNumber        String?   // e.g. 4719283748
+  
+  nomineeName       String?
+  nomineeRelation   String?
+  emergencyContact  String?
+  
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  contractorMappings WorkerContractorMapping[]
+  attendanceLogs    AttendanceLog[]
+  leaveRequests     LeaveRequest[]
+  reimbursements    ReimbursementClaim[]
+  grievanceTickets  GrievanceTicket[]
+  dailyLedgers      DailyLedgerEntry[]
+  loanKitRequests   LoanKitRequest[]
+}
+
+// -------------------------------------------------------------
+// WORKER - CONTRACTOR MAPPING (Site & Wage Configuration)
+// -------------------------------------------------------------
+model WorkerContractorMapping {
+  id                     String      @id @default(uuid())
+  workerId               String
+  worker                 Worker      @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  contractorId           String
+  contractor             Contractor  @relation(fields: [contractorId], references: [id], onDelete: Cascade)
+  workSiteId             String?
+  workSite               WorkSite?   @relation(fields: [workSiteId], references: [id], onDelete: SetNull)
+  
+  wageCalculationMode    String      @default("DAILY_CTC") // STANDARD_GROSS | DAILY_CTC
+  declaredDailyRate      Float       // e.g. 950 or 865
+  siteAllowanceDaily     Float       @default(0.0)
+  isActive               Boolean     @default(true)
+  startDate              DateTime    @default(now())
+  endDate                DateTime?
+  voluntaryConsentSigned Boolean     @default(false)
+  
+  createdAt              DateTime    @default(now())
+  updatedAt              DateTime    @updatedAt
+}
+
+// -------------------------------------------------------------
+// ATTENDANCE & DAILY WAGE LOG
+// -------------------------------------------------------------
+model AttendanceLog {
+  id                        String      @id @default(uuid())
+  workerId                  String
+  worker                    Worker      @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  contractorId              String
+  contractor                Contractor  @relation(fields: [contractorId], references: [id], onDelete: Cascade)
+  workSiteId                String?
+  workSite                  WorkSite?   @relation(fields: [workSiteId], references: [id], onDelete: SetNull)
+  
+  date                      DateTime    // Day of work
+  status                    String      @default("PRESENT") // PRESENT | HALF_DAY | ABSENT | APPROVED_LEAVE | OVERTIME
+  checkInTime               DateTime?
+  checkOutTime              DateTime?
+  hoursWorked               Float       @default(8.0)
+  overtimeHours             Float       @default(0.0)
+  
+  // Wage breakdown calculated deterministically by PayrollEngine
+  declaredDailyRate         Float
+  effectiveDailyGross       Float
+  basicEarned               Float
+  siteAllowanceEarned       Float
+  grossEarned               Float
+  
+  // Block A: Employee Deductions
+  employeePf                Float       @default(0.0)
+  employeeEsic              Float       @default(0.0)
+  keralaLwfEmployee         Float       @default(0.0)
+  keralaPtDeduction         Float       @default(0.0)
+  netPayable                Float
+  
+  // Block B: Employer Statutory (Section 31(3))
+  employerEps               Float       @default(0.0)
+  employerEpf               Float       @default(0.0)
+  employerEdliAdmin         Float       @default(0.0)
+  employerEsic              Float       @default(0.0)
+  keralaLwfEmployer         Float       @default(0.0)
+  totalEmployerStatutory    Float       @default(0.0)
+  
+  // Reserves
+  keralaPtReserveDaily      Float       @default(0.0)
+  
+  // Approval & Payout Workflow
+  contractorApprovalStatus  String      @default("PENDING") // PENDING | APPROVED | REJECTED
+  approvedAt                DateTime?
+  payoutStatus              String      @default("PENDING") // PENDING | QUEUED | PAID
+  payoutBatchId             String?
+  payoutBatch               PayoutBatch? @relation(fields: [payoutBatchId], references: [id], onDelete: SetNull)
+  
+  createdAt                 DateTime    @default(now())
+  updatedAt                 DateTime    @updatedAt
+}
+
+// -------------------------------------------------------------
+// LEAVE REQUESTS
+// -------------------------------------------------------------
+model LeaveRequest {
+  id            String      @id @default(uuid())
+  workerId      String
+  worker        Worker      @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  contractorId  String
+  contractor    Contractor  @relation(fields: [contractorId], references: [id], onDelete: Cascade)
+  
+  leaveType     String      // SICK_LEAVE | CASUAL_LEAVE | RAIN_SITE_OFF
+  startDate     DateTime
+  endDate       DateTime
+  daysCount     Int         @default(1)
+  reason        String
+  status        String      @default("PENDING") // PENDING | APPROVED | REJECTED
+  approvedAt    DateTime?
+  
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+}
+
+// -------------------------------------------------------------
+// REIMBURSEMENTS
+// -------------------------------------------------------------
+model ReimbursementClaim {
+  id                   String      @id @default(uuid())
+  workerId             String
+  worker               Worker      @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  contractorId         String
+  contractor           Contractor  @relation(fields: [contractorId], references: [id], onDelete: Cascade)
+  workSiteId           String?
+  workSite             WorkSite?   @relation(fields: [workSiteId], references: [id], onDelete: SetNull)
+  
+  category             String      // TRAVEL | SITE_TOOLS | FOOD_OVERTIME
+  amount               Float
+  description          String
+  receiptUrl           String?
+  
+  status               String      @default("PENDING_CONTRACTOR") // PENDING_CONTRACTOR | PENDING_ADMIN | APPROVED | REJECTED | PAID
+  contractorApprovedAt DateTime?
+  adminApprovedAt      DateTime?
+  paidInBatchId        String?
+  
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+}
+
+// -------------------------------------------------------------
+// GRIEVANCES & TICKETS
+// -------------------------------------------------------------
+model GrievanceTicket {
+  id              String             @id @default(uuid())
+  workerId        String
+  worker          Worker             @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  contractorId    String
+  contractor      Contractor         @relation(fields: [contractorId], references: [id], onDelete: Cascade)
+  
+  category        String             // SALARY_MISMATCH | PF_ESIC_NOT_CREDITED | SITE_SAFETY | LOAN_DOC_HELP
+  subject         String
+  description     String
+  status          String             @default("OPEN") // OPEN | IN_PROGRESS | RESOLVED | ESCALATED
+  isEscalated     Boolean            @default(false)
+  escalatedAt     DateTime?
+  resolutionNotes String?
+  
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  messages        GrievanceMessage[]
+}
+
+model GrievanceMessage {
+  id         String          @id @default(uuid())
+  ticketId   String
+  ticket     GrievanceTicket @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  senderId   String
+  sender     User            @relation(fields: [senderId], references: [id], onDelete: Cascade)
+  senderRole String          // WORKER | CONTRACTOR | SUPER_ADMIN
+  message    String
+  createdAt  DateTime        @default(now())
+}
+
+// -------------------------------------------------------------
+// VIRTUAL LEDGERS (NET PAYOUT & STATUTORY RESERVE)
+// -------------------------------------------------------------
+model DailyLedgerEntry {
+  id           String      @id @default(uuid())
+  contractorId String
+  contractor   Contractor  @relation(fields: [contractorId], references: [id], onDelete: Cascade)
+  workerId     String?
+  worker       Worker?     @relation(fields: [workerId], references: [id], onDelete: SetNull)
+  
+  date         DateTime    @default(now())
+  ledgerType   String      // NET_PAYOUT | STATUTORY_RESERVE
+  amount       Float
+  description  String
+  referenceId  String?
+  
+  createdAt    DateTime    @default(now())
+}
+
+// -------------------------------------------------------------
+// PAYOUT BATCHES (BANK NEFT / UPI BULK TRANSFERS)
+// -------------------------------------------------------------
+model PayoutBatch {
+  id                   String          @id @default(uuid())
+  contractorId         String
+  contractor           Contractor      @relation(fields: [contractorId], references: [id], onDelete: Cascade)
+  
+  batchNumber          String          @unique // e.g. BATCH-202611-001
+  payoutType           String          // DAILY_EVENING_UPI | WEEKLY_NEFT | MONTHLY_SETTLEMENT
+  totalWorkers         Int
+  totalNetWages        Float
+  totalReimbursements  Float           @default(0.0)
+  totalAmount          Float
+  status               String          @default("COMPLETED") // PROCESSING | COMPLETED | FAILED
+  neftCsvPath          String?
+  bankUtrRef           String?         // e.g. SBIN000123891024
+  
+  createdAt            DateTime        @default(now())
+  updatedAt            DateTime        @updatedAt
+
+  attendanceLogs       AttendanceLog[]
+}
+
+// -------------------------------------------------------------
+// MONTHLY STATUTORY CHALLANS (EPFO ECR, ESIC, LWF, PT)
+// -------------------------------------------------------------
+model MonthlyChallan {
+  id                 String      @id @default(uuid())
+  contractorId       String
+  contractor         Contractor  @relation(fields: [contractorId], references: [id], onDelete: Cascade)
+  
+  month              Int
+  year               Int
+  challanType        String      // EPFO_ECR | ESIC_MONTHLY | KERALA_LWF | KERALA_PT
+  totalWorkers       Int
+  totalWages         Float
+  employeeShare      Float
+  employerShare      Float
+  totalChallanAmount Float
+  challanReference   String?     // e.g. TRRN-101239849102
+  status             String      @default("GENERATED") // GENERATED | PAID | VERIFIED
+  fileUrl            String?
+  
+  createdAt          DateTime    @default(now())
+  updatedAt          DateTime    @updatedAt
+}
+
+// -------------------------------------------------------------
+// PLATFORM BILLING INVOICES
+// -------------------------------------------------------------
+model Invoice {
+  id                  String      @id @default(uuid())
+  contractorId        String
+  contractor          Contractor  @relation(fields: [contractorId], references: [id], onDelete: Cascade)
+  
+  invoiceNumber       String      @unique // e.g. INV-202611-001
+  month               Int
+  year                Int
+  sacCode             String      @default("9985")
+  mode                String      // NON_GST_SAAS | GST_EOR
+  
+  workerCount         Int
+  feePerWorker        Float
+  platformServiceFee  Float
+  grossWages          Float       @default(0.0)
+  employerStatutory   Float       @default(0.0)
+  reimbursements      Float       @default(0.0)
+  
+  taxableValue        Float
+  cgst                Float       @default(0.0)
+  sgst                Float       @default(0.0)
+  igst                Float       @default(0.0)
+  totalGst            Float       @default(0.0)
+  totalInvoiceAmount  Float
+  tdsDeduction        Float       @default(0.0)
+  netPayable          Float
+  
+  status              String      @default("PAID") // UNPAID | PAID
+  paidAt              DateTime?
+  
+  createdAt           DateTime    @default(now())
+  updatedAt           DateTime    @updatedAt
+}
+
+// -------------------------------------------------------------
+// WORKER LOAN-READY KITS
+// -------------------------------------------------------------
+model LoanKitRequest {
+  id             String    @id @default(uuid())
+  workerId       String
+  worker         Worker    @relation(fields: [workerId], references: [id], onDelete: Cascade)
+  
+  status         String    @default("GENERATED") // GENERATED | DOWNLOADED
+  bundlePdfPath  String?
+  generatedAt    DateTime  @default(now())
+}
